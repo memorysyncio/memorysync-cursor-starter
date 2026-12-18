@@ -8,7 +8,7 @@ A complete architectural guide on configuring remote Model Context Protocol (MCP
 
 When connecting remote MCP servers (like MemorySync or custom cloud agents) to **Claude Desktop**, developers often add "url": "https://..." directly into claude_desktop_config.json. 
 
-Claude Desktop ignores or fails on this configuration because its configuration engine **only executes local stdio processes (command + rgs)**, not direct network streams.
+Claude Desktop ignores or fails on this configuration because its configuration engine **only executes local stdio processes (command + args)**, not direct network streams.
 
 ---
 
@@ -22,7 +22,7 @@ To bridge remote SSE or HTTP endpoints to Claude Desktop's stdio transport, use 
 
 ### Example Configuration:
 
-`json
+```json
 {
   "mcpServers": {
     "memorysync": {
@@ -45,7 +45,7 @@ To bridge remote SSE or HTTP endpoints to Claude Desktop's stdio transport, use 
     }
   }
 }
-`
+```
 
 *Note: You must fully restart Claude Desktop after modifying this file.*
 
@@ -55,7 +55,7 @@ To bridge remote SSE or HTTP endpoints to Claude Desktop's stdio transport, use 
 
 Cursor natively supports remote URLs in its MCP configuration:
 
-`json
+```json
 {
   "mcpServers": {
     "memorysync": {
@@ -69,7 +69,7 @@ Cursor natively supports remote URLs in its MCP configuration:
     }
   }
 }
-`
+```
 
 ### Known Workaround in Cursor:
 If Cursor's transport auto-detection fails on certain SSE endpoints (e.g., throwing transport negotiation errors), you can use the exact same mcp-remote stdio block from Claude Desktop above inside your .cursor/mcp.json.
