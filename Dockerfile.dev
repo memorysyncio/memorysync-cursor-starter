@@ -23,7 +23,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /workspace
 
-ENV MEMORYSYNC_MCP_URL=https://mcp.memorysync.io/mcp
 ENV MEMORYSYNC_DOCS_MCP_URL=https://docs.memorysync.io/mcp
 ENV PYTHONUNBUFFERED=1
 

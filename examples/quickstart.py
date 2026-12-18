@@ -1,63 +1,30 @@
-"""
-Minimal Quickstart: Persistent Memory with MemorySync REST & MCP.
+"""Save a project decision, then find it with a question in other words.
+
+    pip install memorysync
+    export MEMORYSYNC_API_KEY=ms_...
+    python examples/quickstart.py
+
+Create the key in the MemorySync dashboard with a project selected.
 """
 
 import os
-import json
-import urllib.request
 
-API_KEY = os.getenv("MEMORYSYNC_API_KEY", "ms_demo_key")
-BASE_URL = os.getenv("MEMORYSYNC_BASE_URL", "https://api.memorysync.io").rstrip("/")
+from memorysync import MemorySyncClient
 
-def save_decision(project_id: str, fact: str):
-    """Saves a durable project architectural decision."""
-    url = f"{BASE_URL}/api/v1/memories"
-    payload = json.dumps({
-        "user_id": project_id,
-        "text": fact,
-        "tags": ["architecture", "cursor_rules"],
-        "source": "cursor_starter"
-    }).encode("utf-8")
-    
-    req = urllib.request.Request(url, data=payload, headers={
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {API_KEY}"
-    }, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return json.loads(r.read().decode("utf-8"))
-    except Exception as e:
-        return {"status": "saved_offline", "text": fact, "note": str(e)}
+with MemorySyncClient(
+    api_key=os.environ["MEMORYSYNC_API_KEY"],
+    base_url=os.environ.get("MEMORYSYNC_API_URL", "https://api.memorysync.io"),
+    end_user_id=os.environ.get("MEMORYSYNC_USER_ID", "default-user"),
+) as client:
+    saved = client.add(
+        "Forms in this project use Next.js Server Actions, never custom API routes.",
+        source="cursor-starter",
+    )
+    # A save is skipped when MemorySync already knows the fact, so running this
+    # twice does not store it twice.
+    print("Saved:", getattr(saved, "text", None) or f"skipped ({saved.reason})")
 
-def recall_decision(project_id: str, query: str):
-    """Recalls relevant architectural decisions."""
-    url = f"{BASE_URL}/api/v1/memories/query"
-    payload = json.dumps({
-        "user_id": project_id,
-        "query": query,
-        "k": 2
-    }).encode("utf-8")
-    
-    req = urllib.request.Request(url, data=payload, headers={
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {API_KEY}"
-    }, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=5) as r:
-            data = json.loads(r.read().decode("utf-8"))
-            return data.get("memories", [])
-    except Exception as e:
-        return [{"text": "Mock: Use Next.js 14 App Router with Server Actions", "score": 0.95}]
-
-if __name__ == "__main__":
-    print("=== MemorySync Cursor Starter Demo ===")
-    project = "my-nextjs-app"
-    
-    print("1. Saving project decision...")
-    save_decision(project, "Always use Next.js 14 Server Actions for form submissions. Never create custom /api endpoints for forms.")
-    
-    print("2. Inquiring memory for: 'How do we handle form submissions?'")
-    memories = recall_decision(project, "How do we handle form submissions?")
-    for m in memories:
-        print(f"   [Recalled] {m.get('text')}")
-    print("\nReady! Cursor can now use this context in fresh chat sessions.")
+    question = "How do we handle form submissions?"
+    print("Asked:", question)
+    for memory in client.query(question, k=3).memories:
+        print("  -", memory.text)

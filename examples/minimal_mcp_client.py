@@ -1,20 +1,39 @@
+"""The smallest MCP client: one JSON-RPC call over HTTP, standard library only.
+
+    python examples/minimal_mcp_client.py "add a memory in Python"
+
+It searches the public MemorySync docs server, which needs no account. The memory
+server at https://mcp.memorysync.io/mcp answers the same kind of call when you add
+an X-API-Key header.
 """
-Minimal Python MCP Memory Client in 15 Lines of Code
-Zero third-party dependencies. Direct JSON-RPC over HTTP/SSE.
-"""
-import json, urllib.request
 
-class MinimalMemoryClient:
-    def __init__(self, endpoint="https://mcp.memorysync.io/mcp", api_key=None):
-        self.endpoint, self.headers = endpoint, {"Content-Type": "application/json"}
-        if api_key: self.headers["Authorization"] = f"Bearer {api_key}"
+import json
+import sys
+import urllib.request
 
-    def call(self, tool_name: str, arguments: dict):
-        payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}).encode("utf-8")
-        req = urllib.request.Request(self.endpoint, data=payload, headers=self.headers)
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+ENDPOINT = "https://docs.memorysync.io/mcp"
 
-# Example: Recall project architecture decisions
-client = MinimalMemoryClient()
-print(client.call("recall_memories", {"query": "database connection pool architecture", "k": 3}))
+
+def call_tool(name: str, arguments: dict) -> dict:
+    request = urllib.request.Request(
+        ENDPOINT,
+        data=json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        }).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "User-Agent": "memorysync-cursor-starter",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        message = json.load(response)
+    return json.loads(message["result"]["content"][0]["text"])
+
+
+query = " ".join(sys.argv[1:]) or "add a memory in Python"
+for page in call_tool("search_docs", {"query": query, "limit": 3})["results"]:
+    print(f"{page['title']}\n  {page['url']}")
