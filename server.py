@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 
 SERVER_NAME = "memorysync-cursor-starter"
-SERVER_VERSION = "1.1.0"
+SERVER_VERSION = "1.1.1"
 PROTOCOL_VERSION = "2024-11-05"
 
 DEFAULT_DOCS_ENDPOINT = os.environ.get("MEMORYSYNC_DOCS_MCP_URL", "https://docs.memorysync.io/mcp")
@@ -85,10 +85,10 @@ TOOLS = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            "id": {"type": "string", "description": "Stable identifier, usable with memorysync_add metadata or for later reference."},
+                            "id": {"type": "string", "description": "Memory id, usable with memorysync_get and memorysync_forget."},
                             "text": {"type": "string", "description": "The stored fact."},
                             "score": {"type": "number", "description": "Relevance score for this query."},
-                            "created_at": {"type": "string", "description": "When the memory was first observed, for judging staleness."}
+                            "created_at": {"type": "string", "description": "When the memory was stored, for judging staleness."}
                         }
                     }
                 }
@@ -120,9 +120,10 @@ TOOLS = [
                         "One self-contained fact, written so it still makes sense with no "
                         "surrounding conversation. Write 'This project uses Postgres with "
                         "SQLAlchemy 2.x', not 'we decided to use that one'. Pronouns and "
-                        "references to the current chat will not resolve in a later session."
+                        "references to the current chat will not resolve in a later session. "
+                        "At least 10 characters."
                     ),
-                    "minLength": 1,
+                    "minLength": 10,
                     "examples": [
                         "This project uses Postgres with SQLAlchemy 2.x",
                         "All API errors must return RFC 7807 problem details"
@@ -154,10 +155,20 @@ TOOLS = [
         "outputSchema": {
             "type": "object",
             "properties": {
-                "id": {"type": "string", "description": "Identifier of the stored memory."},
-                "status": {"type": "string", "description": "Result of the write, for example 'created'."}
+                "status": {
+                    "type": "string",
+                    "description": "'created' when a new memory was stored, 'skipped' when none was."
+                },
+                "id": {"type": "string", "description": "Id of the new memory. Absent when the save was skipped."},
+                "text": {"type": "string", "description": "The fact as it was stored."},
+                "reason": {"type": "string", "description": "Why the save was skipped."},
+                "memory_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Existing memories that already hold the fact, when the save was skipped."
+                }
             },
-            "required": ["id", "status"]
+            "required": ["status"]
         },
         "annotations": {
             "readOnlyHint": False,
@@ -228,7 +239,7 @@ TOOLS = [
                     "type": "string",
                     "description": "Identifier of the memory to read, taken from the id field of a memorysync_search result.",
                     "minLength": 1,
-                    "examples": ["mem_7f2a91c4"]
+                    "examples": ["10482"]
                 }
             },
             "required": ["memory_id"],
@@ -304,7 +315,14 @@ TOOLS = [
                 "edges": {
                     "type": "array",
                     "description": "Relationships between the returned memories.",
-                    "items": {"type": "object"}
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "source": {"type": "string", "description": "Id of the first memory."},
+                            "target": {"type": "string", "description": "Id of the second memory."},
+                            "relation": {"type": "string", "description": "How the two are related."}
+                        }
+                    }
                 }
             }
         },
@@ -333,10 +351,10 @@ TOOLS = [
                 },
                 "k": {
                     "type": "integer",
-                    "description": "Maximum decisions to return. Defaults to 10 if omitted.",
-                    "default": 10,
+                    "description": "How many memories to look through for decisions. Defaults to 20 if omitted.",
+                    "default": 20,
                     "minimum": 1,
-                    "maximum": 50
+                    "maximum": 100
                 }
             },
             "additionalProperties": False
@@ -346,18 +364,29 @@ TOOLS = [
             "properties": {
                 "decisions": {
                     "type": "array",
-                    "description": "Recorded decisions, newest first.",
+                    "description": "Decisions found, highest priority first.",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "id": {"type": "string", "description": "Memory identifier."},
-                            "text": {"type": "string", "description": "The decision as recorded."},
-                            "created_at": {"type": "string", "description": "When it was decided."},
-                            "superseded_by": {"type": "string", "description": "Present when a later decision replaced this one."}
+                            "title": {"type": "string", "description": "Short name of the decision."},
+                            "summary": {"type": "string", "description": "What was decided."},
+                            "confidence": {"type": "number", "description": "How well the memories support it, 0 to 1."},
+                            "supporting_memory_ids": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Memories that support the decision."
+                            },
+                            "conflicting_memory_ids": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Memories that contradict it. Read these before relying on the decision."
+                            }
                         }
                     }
-                }
-            }
+                },
+                "conflict_count": {"type": "integer", "description": "How many contradictions were found."}
+            },
+            "required": ["decisions", "conflict_count"]
         },
         "annotations": {
             "readOnlyHint": True,
@@ -383,7 +412,7 @@ TOOLS = [
                     "description": "Identifiers of the memories to delete, from memorysync_search results.",
                     "items": {"type": "string"},
                     "minItems": 1,
-                    "examples": [["mem_7f2a91c4"]]
+                    "examples": [["10482"]]
                 },
                 "dry_run": {
                     "type": "boolean",
@@ -460,261 +489,215 @@ def handle_tools_list(req_id):
     }
 
 
-def _auth_headers(api_key: str) -> dict:
-    return {
-        "Authorization": f"Bearer {api_key}",
-        "X-API-Key": api_key,
-        "X-End-User-ID": os.environ.get("MEMORYSYNC_USER_ID", "default-user"),
-        "Content-Type": "application/json",
-    }
-
-
 def _tool_result(req_id, payload, is_error: bool = False):
     """Wrap a payload as an MCP tool result.
 
-    When the payload is a dict it is returned as ``structuredContent`` as well as
-    text. These tools declare an ``outputSchema``, and a client that reads the
-    schema expects structured output to match it - returning only a text blob
-    makes the schema a promise the server does not keep.
+    Every tool declares an ``outputSchema``, so a result goes out as
+    ``structuredContent`` that matches it, and as text for clients that read only
+    text. An error is text with ``isError`` set.
     """
     text = payload if isinstance(payload, str) else json.dumps(payload, indent=2)
     result = {"content": [{"type": "text", "text": text}]}
-    if isinstance(payload, dict) and not is_error:
-        result["structuredContent"] = payload
     if is_error:
         result["isError"] = True
+    else:
+        result["structuredContent"] = payload
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
-def _require_key(req_id):
-    """Return an error result when no credentials are configured, or None.
+class ToolError(Exception):
+    """A tool call that failed. The agent gets the message with ``isError`` set.
 
-    This deliberately fails loudly. Reporting success for a write that never
-    reached the server teaches the model a fact is stored when it is not, and the
-    loss only surfaces later as a silent empty read.
+    Failures are never returned as results. A save that did not reach the server
+    but reads like a success teaches the agent that a fact is stored when it is
+    not, and the loss only shows up later as a search that finds nothing.
     """
-    if os.environ.get("MEMORYSYNC_API_KEY"):
-        return None
-    return _tool_result(
-        req_id,
-        "MEMORYSYNC_API_KEY is not set, so this call was not sent and nothing was "
-        "stored or retrieved. Export MEMORYSYNC_API_KEY and retry. The "
-        "memorysync_read_docs tool needs no credentials and still works.",
-        is_error=True,
-    )
 
 
-def _api(req_id, method: str, path: str, *, body=None, query=None):
-    """Call the MemorySync REST API and return an MCP tool result."""
-    missing = _require_key(req_id)
-    if missing is not None:
-        return missing
+def _required(args: dict, name: str) -> str:
+    value = str(args.get(name) or "").strip()
+    if not value:
+        raise ToolError(f"{name} is required.")
+    return value
 
-    url = f"{DEFAULT_API_ENDPOINT}{path}"
-    if query:
-        pairs = {k: v for k, v in query.items() if v is not None}
-        if pairs:
-            url = f"{url}?{urllib.parse.urlencode(pairs)}"
 
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(
+def _send(label: str, url: str, method: str, headers: dict, body=None):
+    """Send one JSON request and return the decoded answer, or raise ToolError."""
+    request = urllib.request.Request(
         url,
-        data=data,
-        headers=_auth_headers(os.environ["MEMORYSYNC_API_KEY"]),
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": f"{SERVER_NAME}/{SERVER_VERSION}",
+            **headers,
+        },
         method=method,
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            raw = resp.read().decode("utf-8")
-        return _tool_result(req_id, json.loads(raw) if raw.strip() else {})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:400]
-        return _tool_result(
-            req_id,
-            f"MemorySync API returned HTTP {exc.code} for {method} {path}: {detail}",
-            is_error=True,
+        raise ToolError(f"HTTP {exc.code} from {label}: {detail}") from exc
+    except (OSError, ValueError) as exc:
+        raise ToolError(
+            f"No usable answer from {label} ({type(exc).__name__}: {exc}). Treat this "
+            "call as failed: nothing was confirmed as stored, found or deleted."
+        ) from exc
+
+
+def _call_api(method: str, path: str, *, body=None, query=None):
+    """Call the MemorySync REST API as the configured end user."""
+    api_key = os.environ.get("MEMORYSYNC_API_KEY")
+    if not api_key:
+        raise ToolError(
+            "MEMORYSYNC_API_KEY is not set, so this call was not sent and nothing was "
+            "stored or retrieved. Export MEMORYSYNC_API_KEY and retry. The "
+            "memorysync_read_docs tool needs no credentials and still works."
         )
-    except Exception as exc:  # noqa: BLE001 - surfaced to the agent, not swallowed
-        return _tool_result(
-            req_id,
-            f"Could not reach the MemorySync API ({type(exc).__name__}: {exc}). "
-            "Nothing was stored or retrieved.",
-            is_error=True,
-        )
+    url = DEFAULT_API_ENDPOINT.rstrip("/") + path
+    if query:
+        pairs = {name: value for name, value in query.items() if value is not None}
+        url = f"{url}?{urllib.parse.urlencode(pairs)}"
+    headers = {
+        "X-API-Key": api_key,
+        "X-End-User-ID": os.environ.get("MEMORYSYNC_USER_ID", "default-user"),
+    }
+    return _send("the MemorySync API", url, method, headers, body)
+
+
+def _call_docs(tool: str, arguments: dict) -> dict:
+    """Call a tool on the public docs MCP server, which needs no credentials."""
+    message = _send(
+        "the MemorySync docs server",
+        DEFAULT_DOCS_ENDPOINT,
+        "POST",
+        {"Accept": "application/json, text/event-stream"},
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments},
+        },
+    )
+    result = message.get("result") or {}
+    text = "".join(block.get("text", "") for block in result.get("content") or [])
+    if result.get("isError") or not text:
+        raise ToolError(f"The MemorySync docs server could not answer: {text or message}")
+    return json.loads(text)
+
+
+def _memory(record: dict) -> dict:
+    """The fields of an API memory record that an agent can use."""
+    fields = {name: record.get(name) for name in ("text", "score", "tags", "importance", "created_at", "updated_at")}
+    return {"id": str(record["id"]), **{name: value for name, value in fields.items() if value is not None}}
+
+
+def search(args: dict) -> dict:
+    body = {"query": _required(args, "query"), "k": args.get("k", 5)}
+    results = [_memory(record) for record in _call_api("POST", "/memory/query", body=body)["memories"]]
+    return {"count": len(results), "results": results}
+
+
+def add(args: dict) -> dict:
+    body = {"text": _required(args, "text"), "source": args.get("source") or "cursor"}
+    if args.get("metadata"):
+        body["metadata"] = args["metadata"]
+    saved = _call_api("POST", "/memory/add", body=body)
+    if saved.get("id") is not None:
+        return {"status": "created", "id": str(saved["id"]), "text": saved["text"]}
+    # A normal answer: the API recognised the fact, or found nothing worth keeping.
+    return {
+        "status": "skipped",
+        "reason": saved.get("reason") or "No new memory was stored.",
+        "memory_ids": [str(memory_id) for memory_id in saved.get("memory_ids") or []],
+    }
+
+
+def read_docs(args: dict) -> dict:
+    topic = _required(args, "topic")
+    pages = _call_docs("search_docs", {"query": topic, "limit": 1}).get("results")
+    if not pages:
+        raise ToolError(f"No documentation page matches '{topic}'. Try another topic, or open https://docs.memorysync.io.")
+    page = _call_docs("read_doc", {"path": pages[0]["url"]})
+    return {"topic": page["title"], "url": page["url"], "content": page["content"]}
+
+
+def get(args: dict) -> dict:
+    memory_id = urllib.parse.quote(_required(args, "memory_id"), safe="")
+    return _memory(_call_api("GET", f"/memory/{memory_id}"))
+
+
+def related(args: dict) -> dict:
+    graph = _call_api(
+        "GET",
+        "/memory/graph",
+        query={
+            "q": _required(args, "q"),
+            "limit": args.get("limit", 20),
+            "decision_focus": "true" if args.get("decision_focus") else "false",
+        },
+    )
+    # The graph also holds a centre node and cluster nodes, which are not memories.
+    nodes = [node for node in graph["nodes"] if not node.get("is_center") and not node.get("is_cluster_node")]
+    ids = {node["id"] for node in nodes}
+    return {
+        "nodes": [{"id": str(node["id"]), "text": node["summary"]} for node in nodes],
+        "edges": [
+            {"source": str(edge["source"]), "target": str(edge["target"]), "relation": edge["relation_type"]}
+            for edge in graph["edges"]
+            if edge["source"] in ids and edge["target"] in ids
+        ],
+    }
+
+
+def decisions(args: dict) -> dict:
+    panel = _call_api("GET", "/memory/decisions", query={"query": args.get("query"), "k": args.get("k", 20)})
+    return {
+        "decisions": [
+            {
+                "title": decision["title"],
+                "summary": decision["summary"],
+                "confidence": decision["confidence"],
+                "supporting_memory_ids": [str(memory_id) for memory_id in decision["supporting_memory_ids"]],
+                "conflicting_memory_ids": [str(memory_id) for memory_id in decision["conflicting_memory_ids"]],
+            }
+            for decision in panel["all_decisions"]
+        ],
+        "conflict_count": panel["conflict_count"],
+    }
+
+
+def forget(args: dict) -> dict:
+    memory_ids = args.get("memory_ids")
+    if not isinstance(memory_ids, list) or not memory_ids:
+        raise ToolError("memory_ids must be a non-empty array of ids.")
+    # A preview unless the caller passes exactly false, which mirrors the two-step
+    # confirmation the hosted server enforces on destructive tools.
+    dry_run = args.get("dry_run", True) is not False
+    ids = _call_api(
+        "DELETE",
+        "/memory/forget",
+        body={"memory_ids": memory_ids, "dry_run": dry_run, "reason": args.get("reason")},
+    )
+    return {"dry_run": dry_run, "deleted_count": len(ids), "deleted_ids": [str(memory_id) for memory_id in ids]}
+
+
+TOOL_HANDLERS = {
+    "memorysync_search": search,
+    "memorysync_add": add,
+    "memorysync_read_docs": read_docs,
+    "memorysync_get": get,
+    "memorysync_related": related,
+    "memorysync_decisions": decisions,
+    "memorysync_forget": forget,
+}
 
 
 def handle_tools_call(req_id, params):
     name = params.get("name")
-    args = params.get("arguments", {})
-
-    if name == "memorysync_search":
-        query = args.get("query", "")
-        k = args.get("k", 5)
-        api_key = os.environ.get("MEMORYSYNC_API_KEY")
-        
-        if not api_key:
-            # Previously this reported "staging mode active: 0 remote errors",
-            # which reads as success for a search that never ran. An agent told
-            # that gets back nothing and concludes no memories exist.
-            return _require_key(req_id)
-        else:
-            try:
-                url = f"{DEFAULT_API_ENDPOINT}/memory/query"
-                payload = json.dumps({"query": query, "k": k}).encode("utf-8")
-                req = urllib.request.Request(
-                    url,
-                    data=payload,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "X-API-Key": api_key,
-                        "X-End-User-ID": os.environ.get("MEMORYSYNC_USER_ID", "default-user"),
-                        "Content-Type": "application/json"
-                    }
-                )
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    content_text = json.dumps(data, indent=2)
-            except Exception as e:
-                content_text = f"MemorySync search fallback: {str(e)}"
-
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
-                "content": [
-                    {
-                        "type": "text",
-                        "text": content_text
-                    }
-                ]
-            }
-        }
-
-    elif name == "memorysync_add":
-        text = args.get("text", "")
-        source = args.get("source", "cursor")
-        metadata = args.get("metadata", {})
-        api_key = os.environ.get("MEMORYSYNC_API_KEY")
-
-        if not api_key:
-            # Previously this claimed "recorded locally... staged successfully"
-            # while storing nothing anywhere. Silent write loss is the worst
-            # failure a memory layer can have, so this now fails loudly.
-            return _require_key(req_id)
-        else:
-            try:
-                url = f"{DEFAULT_API_ENDPOINT}/memory/add"
-                payload = json.dumps({"text": text, "source": source, "metadata": metadata}).encode("utf-8")
-                req = urllib.request.Request(
-                    url,
-                    data=payload,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "X-API-Key": api_key,
-                        "X-End-User-ID": os.environ.get("MEMORYSYNC_USER_ID", "default-user"),
-                        "Content-Type": "application/json"
-                    }
-                )
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    content_text = json.dumps(data, indent=2)
-            except Exception as e:
-                content_text = f"Memory stored in staging fallback: {str(e)}"
-
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
-                "content": [
-                    {
-                        "type": "text",
-                        "text": content_text
-                    }
-                ]
-            }
-        }
-
-    elif name == "memorysync_read_docs":
-        topic = args.get("topic", "").lower()
-        docs_summary = {
-            "cursor": "Connect MemorySync to Cursor via .cursor/mcp.json pointing to https://docs.memorysync.io/mcp or stdio container. Zero setup required.",
-            "mcp": "MemorySync supports Model Context Protocol over Streamable HTTP (JSON-RPC 2.0) and local stdio. Methods supported: tools/list, tools/call, initialize, ping.",
-            "langgraph": "Integrate MemorySync with LangGraph checkpointer and long-term Store via /v1/memory/recall and /v1/memory/add_turn.",
-            "n8n": "Community node 'n8n-nodes-memorysync' provides 6 operations: Add Memory, Add Turn, Search, Recall, Get Many, and Delete.",
-            "multitenancy": "Tenant scoping isolates user memories cryptographically using (tenant_id, project_id, user_id) keys with zero cross-tenant leakage."
-        }
-        matched = docs_summary.get(topic, f"MemorySync Documentation for topic '{topic}'. Official documentation available at https://docs.memorysync.io/guides/{topic}")
-
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
-                "content": [
-                    {
-                        "type": "text",
-                        "text": matched
-                    }
-                ]
-            }
-        }
-
-    elif name == "memorysync_get":
-        memory_id = args.get("memory_id", "").strip()
-        if not memory_id:
-            return _tool_result(req_id, "memory_id is required.", is_error=True)
-        return _api(req_id, "GET", f"/memory/{urllib.parse.quote(memory_id, safe='')}")
-
-    elif name == "memorysync_related":
-        q = args.get("q", "").strip()
-        if not q:
-            return _tool_result(req_id, "q is required.", is_error=True)
-        return _api(
-            req_id,
-            "GET",
-            "/memory/graph",
-            query={
-                "q": q,
-                "limit": args.get("limit", 20),
-                "decision_focus": str(bool(args.get("decision_focus", False))).lower(),
-                "user_id": os.environ.get("MEMORYSYNC_USER_ID"),
-            },
-        )
-
-    elif name == "memorysync_decisions":
-        return _api(
-            req_id,
-            "GET",
-            "/memory/decisions",
-            query={
-                "query": args.get("query"),
-                "k": args.get("k", 10),
-                "user_id": os.environ.get("MEMORYSYNC_USER_ID"),
-            },
-        )
-
-    elif name == "memorysync_forget":
-        memory_ids = args.get("memory_ids") or []
-        if not isinstance(memory_ids, list) or not memory_ids:
-            return _tool_result(
-                req_id, "memory_ids must be a non-empty array of ids.", is_error=True
-            )
-        # Defaults to a preview. The caller has to pass dry_run=false explicitly,
-        # which mirrors the two-step confirmation the hosted server enforces on
-        # destructive tools.
-        dry_run = args.get("dry_run", True)
-        return _api(
-            req_id,
-            "DELETE",
-            "/memory/forget",
-            body={
-                "memory_ids": memory_ids,
-                "dry_run": bool(dry_run),
-                "reason": args.get("reason"),
-                "user_id": os.environ.get("MEMORYSYNC_USER_ID"),
-            },
-        )
-
-    else:
+    handler = TOOL_HANDLERS.get(name)
+    if handler is None:
         return {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -723,6 +706,12 @@ def handle_tools_call(req_id, params):
                 "message": f"Method or tool '{name}' not found."
             }
         }
+    try:
+        return _tool_result(req_id, handler(params.get("arguments") or {}))
+    except ToolError as exc:
+        return _tool_result(req_id, str(exc), is_error=True)
+    except Exception as exc:  # noqa: BLE001 - one unexpected answer must not end the session
+        return _tool_result(req_id, f"{name} failed ({type(exc).__name__}: {exc}).", is_error=True)
 
 
 def main():

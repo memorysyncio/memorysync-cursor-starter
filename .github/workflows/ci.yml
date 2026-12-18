@@ -178,6 +178,24 @@ jobs:
               sys.exit("unknown method produced no error response")
           PY
 
+      # An agent that is told a lost save succeeded never tries again.
+      - name: a save that does not reach the API is reported as an error
+        run: |
+          call='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memorysync_add","arguments":{"text":"A fact that must not be lost."}}}'
+          echo "$call" | memorysync-mcp > no-key.jsonl
+          echo "$call" | MEMORYSYNC_API_KEY=ms_ci MEMORYSYNC_API_URL=http://127.0.0.1:9 memorysync-mcp > no-api.jsonl
+          python - <<'PY'
+          import json, sys
+          for name in ("no-key.jsonl", "no-api.jsonl"):
+              result = json.loads(open(name, encoding="utf-8").readline())["result"]
+              if result.get("isError") is not True:
+                  sys.exit(f"{name}: a lost save was reported as {result}")
+              print(name, "->", result["content"][0]["text"][:80])
+          PY
+
+      - name: Examples compile
+        run: python -m compileall -q examples
+
   docker:
     name: Deployable image builds
     runs-on: ubuntu-latest
