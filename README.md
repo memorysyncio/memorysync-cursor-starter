@@ -76,7 +76,7 @@ Want every prompt captured without asking? The [MemorySync plugin for Cursor](ht
 | File | What it does |
 | --- | --- |
 | [`.cursor/mcp.json`](.cursor/mcp.json) | Connects Cursor to the two servers above. |
-| [`.cursorrules`](.cursorrules) | Agent instructions: ask before saving, keep secrets out of memory, recall past decisions before a task. If your version of Cursor reads only `.cursor/rules/`, save a copy there as `memorysync.mdc`. |
+| [`.cursorrules`](.cursorrules) | Agent instructions: ask before saving, keep secrets out of memory, recall past decisions before a task. If your version of Cursor reads only `.cursor/rules/`, save a copy there as `memorysync.mdc` and set `alwaysApply: true`. |
 | [`setup.sh`](setup.sh), [`setup.ps1`](setup.ps1) | Write `.cursor/mcp.json` again if it is missing. |
 | [`server.py`](server.py) | A local MCP server over stdio, for clients that can't connect to a URL. |
 | [`Dockerfile`](Dockerfile) | The same local server in a container. |
