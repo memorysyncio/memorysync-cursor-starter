@@ -39,7 +39,7 @@ Open `my-project` in Cursor. The two servers from [`.cursor/mcp.json`](.cursor/m
 | `memorysync` | Your MemorySync account ([create one free](https://app.memorysync.io/register)) | [15 tools](https://docs.memorysync.io/mcp/tools) to save, search and manage memories |
 | `memorysync-docs` | None | Tools to search and read the MemorySync docs |
 
-Already have a project? Copy `.cursor/mcp.json` and `.cursorrules` into its root instead.
+Already have a project? Copy the `.cursor` folder into its root instead.
 
 ## Try it
 
@@ -76,8 +76,10 @@ Want every prompt captured without asking? The [MemorySync plugin for Cursor](ht
 | File | What it does |
 | --- | --- |
 | [`.cursor/mcp.json`](.cursor/mcp.json) | Connects Cursor to the two servers above. |
-| [`.cursorrules`](.cursorrules) | Agent instructions: ask before saving, keep secrets out of memory, recall past decisions before a task. If your version of Cursor reads only `.cursor/rules/`, save a copy there as `memorysync.mdc` and set `alwaysApply: true`. |
-| [`setup.sh`](setup.sh), [`setup.ps1`](setup.ps1) | Write `.cursor/mcp.json` again if it is missing. |
+| [`.cursor/rules/memorysync.mdc`](.cursor/rules/memorysync.mdc) | Agent instructions: recall past decisions before a task, ask before saving, keep secrets out of memory. [`.cursorrules`](.cursorrules) has the same text for older versions of Cursor. |
+| [`setup.sh`](setup.sh), [`setup.ps1`](setup.ps1) | Write `.cursor/mcp.json` again if it is missing, and check the connection. |
+| [`examples/`](examples) | Short scripts for the Python SDK, LangChain, LlamaIndex, TypeScript and a bare MCP call over HTTP. |
+| [`tools/`](tools) | `inspect_memory` for macOS, Linux and Windows. Search your memories from the terminal. |
 | [`server.py`](server.py) | A local MCP server over stdio, for clients that can't connect to a URL. |
 | [`Dockerfile`](Dockerfile) | The same local server in a container. |
 | [`docs/REMOTE_MCP_GUIDE.md`](docs/REMOTE_MCP_GUIDE.md) | How to connect remote MCP servers from Claude Desktop and Cursor. |

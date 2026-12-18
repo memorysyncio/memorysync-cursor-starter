@@ -1,59 +1,38 @@
-# Connecting Remote MCP Servers to Claude Desktop & Cursor
+# Connect a remote MCP server
 
-A complete architectural guide on configuring remote Model Context Protocol (MCP) endpoints using Server-Sent Events (SSE) or Streamable HTTP.
+How to add a remote MCP server, such as MemorySync, to Claude Desktop and Cursor.
 
----
+## Claude Desktop
 
-## The Common Problem
+`claude_desktop_config.json` only starts local programs (`command` and `args`). A `"url"` entry in it doesn't work. Use [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), a local program that forwards to the remote server.
 
-When connecting remote MCP servers (like MemorySync or custom cloud agents) to **Claude Desktop**, developers often add "url": "https://..." directly into claude_desktop_config.json. 
+The file is at:
 
-Claude Desktop ignores or fails on this configuration because its configuration engine **only executes local stdio processes (command + args)**, not direct network streams.
-
----
-
-## 1. Claude Desktop Solution (claude_desktop_config.json)
-
-To bridge remote SSE or HTTP endpoints to Claude Desktop's stdio transport, use the mcp-remote proxy bridge.
-
-### Configuration File Locations:
-* **macOS:** ~/Library/Application Support/Claude/claude_desktop_config.json
-* **Windows:** %APPDATA%\Claude\claude_desktop_config.json
-
-### Example Configuration:
+- **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
+- **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
 
 ```json
 {
   "mcpServers": {
     "memorysync": {
       "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "https://mcp.memorysync.io/mcp"
-      ]
-    },
-    "custom-remote-tool": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "https://api.example.com/mcp",
-        "--header",
-        "Authorization: Bearer YOUR_API_TOKEN"
-      ]
+      "args": ["-y", "mcp-remote", "https://mcp.memorysync.io/mcp"]
     }
   }
 }
 ```
 
-*Note: You must fully restart Claude Desktop after modifying this file.*
+Quit Claude Desktop completely and open it again. Your browser opens once so you can sign in to MemorySync.
 
----
+For a server that takes a token instead of a sign-in, add a header:
 
-## 2. Cursor Configuration (.cursor/mcp.json or ~/.cursor/mcp.json)
+```json
+"args": ["-y", "mcp-remote", "https://api.example.com/mcp", "--header", "Authorization: Bearer YOUR_API_TOKEN"]
+```
 
-Cursor natively supports remote URLs in its MCP configuration:
+## Cursor
+
+Cursor connects to remote servers directly. Put this in `.cursor/mcp.json` for one project, or in `~/.cursor/mcp.json` for all of them:
 
 ```json
 {
@@ -61,15 +40,14 @@ Cursor natively supports remote URLs in its MCP configuration:
     "memorysync": {
       "url": "https://mcp.memorysync.io/mcp"
     },
-    "custom-authenticated-server": {
+    "your-server": {
       "url": "https://api.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_TOKEN"
-      }
+      "headers": { "Authorization": "Bearer YOUR_API_TOKEN" }
     }
   }
 }
 ```
 
-### Known Workaround in Cursor:
-If Cursor's transport auto-detection fails on certain SSE endpoints (e.g., throwing transport negotiation errors), you can use the exact same mcp-remote stdio block from Claude Desktop above inside your .cursor/mcp.json.
+If Cursor can't connect to a server this way, the `mcp-remote` entry above works in Cursor too.
+
+For other clients, see [Connect another client](https://docs.memorysync.io/mcp/install).
