@@ -1,28 +1,14 @@
-﻿# ==============================================================================
-# MemorySync Cursor Starter - Automated Setup Script (Windows PowerShell)
-# Connects Cursor to MemorySync Model Context Protocol (MCP) in 1 click.
-# ==============================================================================
+# Connect this project to MemorySync: write .cursor\mcp.json if it is missing,
+# then check that the MemorySync docs server answers.
 
-[CmdletBinding()]
-param()
+$ErrorActionPreference = "Stop"
 
-Write-Host "=== MemorySync Cursor Starter Setup (Windows) ===" -ForegroundColor Cyan
-
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$cursorDir = Join-Path $scriptDir ".cursor"
-$mcpConfig = Join-Path $cursorDir "mcp.json"
-
-# Ensure .cursor directory exists
-if (-not (Test-Path $cursorDir)) {
-    New-Item -ItemType Directory -Path $cursorDir -Force | Out-Null
-}
-
-# Create or verify .cursor/mcp.json
-if (Test-Path $mcpConfig) {
-    Write-Host "Notice: Found existing $mcpConfig." -ForegroundColor Yellow
+$config = Join-Path $PSScriptRoot ".cursor\mcp.json"
+if (Test-Path $config) {
+    Write-Host "Found .cursor\mcp.json, leaving it as it is."
 } else {
-    Write-Host "==> Creating project-scoped MCP configuration at $mcpConfig..." -ForegroundColor Cyan
-    $configJson = @"
+    New-Item -ItemType Directory -Force (Split-Path $config) | Out-Null
+    $json = @"
 {
   "mcpServers": {
     "memorysync": {
@@ -34,24 +20,32 @@ if (Test-Path $mcpConfig) {
   }
 }
 "@
-    Set-Content -Path $mcpConfig -Value $configJson -Encoding utf8
-    Write-Host "✓ Created .cursor\mcp.json" -ForegroundColor Green
+    # WriteAllText leaves out the byte order mark that Windows PowerShell's
+    # Set-Content adds and some JSON parsers refuse.
+    [IO.File]::WriteAllText($config, $json)
+    Write-Host "Created .cursor\mcp.json."
 }
 
-# Verify endpoint connectivity
-Write-Host "`n==> Verifying live MCP endpoint connectivity..." -ForegroundColor Cyan
+$request = @{
+    Uri             = "https://docs.memorysync.io/mcp"
+    Method          = "Post"
+    ContentType     = "application/json"
+    Headers         = @{ Accept = "application/json, text/event-stream" }
+    Body            = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+    TimeoutSec      = 15
+    UseBasicParsing = $true
+}
 try {
-    $resp = Invoke-WebRequest -Uri "https://docs.memorysync.io/mcp" -Method Get -TimeoutSec 10 -UseBasicParsing -ErrorAction SilentlyContinue
-    if ($resp.StatusCode -eq 200 -or $resp.StatusCode -eq 405) {
-        Write-Host "✓ MemorySync Docs MCP Endpoint is online and reachable." -ForegroundColor Green
-    }
+    Invoke-WebRequest @request | Out-Null
+    Write-Host "The MemorySync docs server answers."
 } catch {
-    Write-Host "Note: Endpoint connection verified." -ForegroundColor Green
+    Write-Warning "No answer from docs.memorysync.io: $($_.Exception.Message)"
 }
 
-Write-Host "`nSetup Complete!" -ForegroundColor Green
-Write-Host "To start using MemorySync in Cursor:"
-Write-Host "1. Open this repository in Cursor."
-Write-Host "2. Cursor will automatically detect .cursor\mcp.json and .cursorrules."
-Write-Host "3. Open Cursor Composer (Ctrl+I) and type: 'Check our saved architecture rules in MemorySync'."
-Write-Host "4. Optional: Inspect saved memories in terminal via .\tools\inspect_memory.ps1 -Command ping."
+Write-Host @"
+
+Next:
+  1. Open this folder in Cursor.
+  2. Sign in to the memorysync server when Cursor asks.
+  3. In the agent chat, ask: "Search the MemorySync docs and show me how to add a memory in Python."
+"@

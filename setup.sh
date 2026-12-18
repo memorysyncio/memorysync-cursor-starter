@@ -1,32 +1,16 @@
-﻿#!/usr/bin/env bash
-# ==============================================================================
-# MemorySync Cursor Starter - Automated Setup Script (macOS / Linux)
-# Connects Cursor to MemorySync Model Context Protocol (MCP) in 1 click.
-# ==============================================================================
+#!/usr/bin/env bash
+# Connect this project to MemorySync: write .cursor/mcp.json if it is missing,
+# then check that the MemorySync docs server answers.
 
-set -eo pipefail
+set -euo pipefail
 
-BOLD="\033[1m"
-GREEN="\033[0;32m"
-CYAN="\033[0;36m"
-YELLOW="\033[1;33m"
-RESET="\033[0m"
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
-echo -e "${BOLD}${CYAN}=== MemorySync Cursor Starter Setup ===${RESET}\n"
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CURSOR_DIR="${SCRIPT_DIR}/.cursor"
-MCP_CONFIG="${CURSOR_DIR}/mcp.json"
-
-# Ensure .cursor directory exists
-mkdir -p "${CURSOR_DIR}"
-
-# Create or verify .cursor/mcp.json
-if [[ -f "${MCP_CONFIG}" ]]; then
-    echo -e "${YELLOW}Notice:${RESET} Found existing ${MCP_CONFIG}."
+if [[ -f .cursor/mcp.json ]]; then
+    echo "Found .cursor/mcp.json, leaving it as it is."
 else
-    echo -e "${CYAN}==>${RESET} Creating project-scoped MCP configuration at ${MCP_CONFIG}..."
-    cat << 'EOF' > "${MCP_CONFIG}"
+    mkdir -p .cursor
+    cat << 'EOF' > .cursor/mcp.json
 {
   "mcpServers": {
     "memorysync": {
@@ -38,29 +22,23 @@ else
   }
 }
 EOF
-    echo -e "${GREEN}✓ Created .cursor/mcp.json${RESET}"
+    echo "Created .cursor/mcp.json."
 fi
 
-# Ensure tools are executable
-if [[ -f "${SCRIPT_DIR}/tools/inspect_memory.sh" ]]; then
-    chmod +x "${SCRIPT_DIR}/tools/inspect_memory.sh"
-    echo -e "${GREEN}✓ Made tools/inspect_memory.sh executable${RESET}"
+status=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://docs.memorysync.io/mcp \
+    -H "Content-Type: application/json" \
+    -H "Accept: application/json, text/event-stream" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}') || true
+if [[ "$status" == 200 ]]; then
+    echo "The MemorySync docs server answers."
+else
+    echo "Warning: no answer from docs.memorysync.io (HTTP ${status:-none}). Check your internet connection." >&2
 fi
 
-# Test API connection
-echo -e "\n${CYAN}==>${RESET} Verifying live MCP endpoint connectivity..."
-if command -v curl >/dev/null 2>&1; then
-    STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://docs.memorysync.io/mcp || echo "000")
-    if [[ "$STATUS" == "200" || "$STATUS" == "405" ]]; then
-        echo -e "${GREEN}✓ MemorySync Docs MCP Endpoint is online and reachable.${RESET}"
-    else
-        echo -e "${YELLOW}! MCP endpoint returned HTTP ${STATUS}. Please verify internet access.${RESET}"
-    fi
-fi
+cat << 'EOF'
 
-echo -e "\n${BOLD}${GREEN}Setup Complete!${RESET}"
-echo -e "To start using MemorySync in Cursor:"
-echo -e "1. Open this repository in Cursor."
-echo -e "2. Cursor will automatically detect ${BOLD}.cursor/mcp.json${RESET} and ${BOLD}.cursorrules${RESET}."
-echo -e "3. Open Cursor Composer (${BOLD}Cmd+I${RESET}) and type: ${CYAN}\"Check our saved architecture rules in MemorySync\"${RESET}."
-echo -e "4. Optional: Inspect saved memories directly in terminal via ${BOLD}./tools/inspect_memory.sh ping${RESET}.\n"
+Next:
+  1. Open this folder in Cursor.
+  2. Sign in to the memorysync server when Cursor asks.
+  3. In the agent chat, ask: "Search the MemorySync docs and show me how to add a memory in Python."
+EOF
