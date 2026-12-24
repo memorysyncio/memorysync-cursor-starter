@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://github.com/memorysyncio/memorysync-cursor-starter/tags"><img src="https://img.shields.io/github/v/tag/memorysyncio/memorysync-cursor-starter?label=version&color=black" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/memorysyncio/memorysync-cursor-starter?color=black" alt="License"></a>
+  <a href="https://glama.ai/mcp/servers/memorysyncio/memorysync-cursor-starter"><img src="https://glama.ai/mcp/servers/memorysyncio/memorysync-cursor-starter/badges/score.svg" alt="memorysyncio/memorysync-cursor-starter MCP server"></a>
 </p>
 
 <p align="center">
